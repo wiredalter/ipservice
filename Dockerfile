@@ -1,34 +1,38 @@
-# === Build stage: Install dependencies and dumb-init ===
-FROM dhi.io/node:26-alpine-dev@sha256:58ce82488c0360697ecceb40f7bbb2949417165ae651bc03f543acfdfe6cf503 AS builder
+# syntax=docker/dockerfile:1
+
+# === Stage 1: Install target-architecture dumb-init ===
+FROM dhi.io/node:26-alpine-dev@sha256:58ce82488c0360697ecceb40f7bbb2949417165ae651bc03f543acfdfe6cf503 AS dumb-init
+RUN apk add --no-cache dumb-init
+
+# === Stage 2: Install dependencies and build assets natively on host arch ===
+FROM --platform=$BUILDPLATFORM dhi.io/node:26-alpine-dev@sha256:58ce82488c0360697ecceb40f7bbb2949417165ae651bc03f543acfdfe6cf503 AS builder
 
 WORKDIR /usr/src/app
 
-# Install dumb-init for process management
-RUN apk add --no-cache dumb-init
+# Install Dependencies (cache mount avoids re-downloading tarballs across builds)
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
 
-# Install Dependencies
-COPY package.json package-lock.json* ./
-RUN npm ci
-
-# Copy App Code
+# Copy App Code, build platform-independent assets, and prune dev dependencies
 COPY . .
-RUN npm run build
-RUN rm views/input.css
-RUN npm prune --production && npm cache clean --force
+RUN npm run build && rm -f views/input.css views/app.js && npm prune --omit=dev
 
-# === Final stage: Create minimal runtime image ===
+# === Stage 3: Create minimal runtime image ===
 FROM dhi.io/node:26-alpine@sha256:abf64d4df2ba2551760b129fb9583594b5185dea5f0b3d032f4520c5d5438f4a
 
 ENV NODE_ENV=production
-ENV PATH=/app/node_modules/.bin:$PATH
-
-# Copy dumb-init from builder
-COPY --from=builder /usr/bin/dumb-init /usr/bin/dumb-init
-
-# Copy application with dependencies from builder
-COPY --from=builder --chown=node:node /usr/src/app /app
 
 WORKDIR /app
+
+# Copy target-arch dumb-init from Stage 1
+COPY --from=dumb-init /usr/bin/dumb-init /usr/bin/dumb-init
+
+# Copy production dependencies and app files in separate layers
+COPY --from=builder --chown=node:node /usr/src/app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /usr/src/app/package.json /usr/src/app/server.js ./
+COPY --from=builder --chown=node:node /usr/src/app/src ./src
+COPY --from=builder --chown=node:node /usr/src/app/views ./views
+COPY --from=builder --chown=node:node /usr/src/app/public ./public
 
 # Expose Port 4040 (IP Echo Service)
 EXPOSE 4040

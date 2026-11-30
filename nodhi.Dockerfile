@@ -1,34 +1,38 @@
-# STAGE 1: BUILDER
-FROM node:26-alpine3.24 AS builder
+# syntax=docker/dockerfile:1
+
+# === Stage 1: Install target-architecture dumb-init ===
+FROM node:26-alpine3.24 AS dumb-init
+RUN apk add --no-cache dumb-init
+
+# === Stage 2: Install dependencies and build assets natively on host arch ===
+FROM --platform=$BUILDPLATFORM node:26-alpine3.24 AS builder
 
 WORKDIR /usr/src/app
 
-# Install dumb-init
-RUN apk add --no-cache dumb-init
+# Install Dependencies (cache mount avoids re-downloading tarballs across builds)
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
 
-# Install Dependencies
-COPY package.json package-lock.json* ./
-RUN npm ci
-
-# Copy App Code
+# Copy App Code, build platform-independent assets, and prune dev dependencies
 COPY . .
-RUN npm run build
-RUN mv views/app.min.js views/app.js && rm views/input.css
-RUN npm prune --production && npm cache clean --force
+RUN npm run build && rm -f views/input.css views/app.js && npm prune --omit=dev
 
-# STAGE 2: RUNTIME
+# === Stage 3: Create minimal runtime image ===
 FROM node:26-alpine3.24
 
 ENV NODE_ENV=production
-ENV PATH=/app/node_modules/.bin:$PATH
-
-# Copy dumb-init from builder
-COPY --from=builder /usr/bin/dumb-init /usr/bin/dumb-init
-
-# Copy application with dependencies from builder
-COPY --from=builder --chown=node:node /usr/src/app /app
 
 WORKDIR /app
+
+# Copy target-arch dumb-init from Stage 1
+COPY --from=dumb-init /usr/bin/dumb-init /usr/bin/dumb-init
+
+# Copy production dependencies and app files in separate layers
+COPY --from=builder --chown=node:node /usr/src/app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /usr/src/app/package.json /usr/src/app/server.js ./
+COPY --from=builder --chown=node:node /usr/src/app/src ./src
+COPY --from=builder --chown=node:node /usr/src/app/views ./views
+COPY --from=builder --chown=node:node /usr/src/app/public ./public
 
 # Switch to the secure non-root user
 USER node
@@ -40,4 +44,5 @@ EXPOSE 4040
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD ["node", "-e", "fetch('http://127.0.0.1:4040/health').then(res => process.exit(res.ok ? 0 : 1)).catch(() => process.exit(1))"]
 
+# Start with dumb-init for proper signal handling
 CMD ["dumb-init", "node", "server.js"]
