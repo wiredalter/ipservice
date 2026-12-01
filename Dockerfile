@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 
 # === Stage 1: Install target-architecture dumb-init ===
-FROM dhi.io/node:26-alpine-dev@sha256:58ce82488c0360697ecceb40f7bbb2949417165ae651bc03f543acfdfe6cf503 AS dumb-init
+FROM dhi.io/node:26-alpine-dev@sha256:412e3bc9b800be259ad2896295f9ed7379e1a2e4a8711b73d6fb00f4afcb25aa AS dumb-init
 RUN apk add --no-cache dumb-init
 
 # === Stage 2: Install dependencies and build assets natively on host arch ===
-FROM --platform=$BUILDPLATFORM dhi.io/node:26-alpine-dev@sha256:58ce82488c0360697ecceb40f7bbb2949417165ae651bc03f543acfdfe6cf503 AS builder
+FROM --platform=$BUILDPLATFORM dhi.io/node:26-alpine-dev@sha256:412e3bc9b800be259ad2896295f9ed7379e1a2e4a8711b73d6fb00f4afcb25aa AS builder
 
 WORKDIR /usr/src/app
 
@@ -18,7 +18,7 @@ COPY . .
 RUN npm run build && rm -f views/input.css views/app.js && npm prune --omit=dev
 
 # === Stage 3: Create minimal runtime image ===
-FROM dhi.io/node:26-alpine@sha256:abf64d4df2ba2551760b129fb9583594b5185dea5f0b3d032f4520c5d5438f4a
+FROM dhi.io/node:26-alpine@sha256:0602b71a3821bebcf3b4e621a977b970275eaf9f455ae25229ee18c95c33d975
 
 ENV NODE_ENV=production
 
