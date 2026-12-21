@@ -9,7 +9,7 @@
     "express-rate-limit": "^8.7.6",
     "ip2location-nodejs": "^9.8.0",
     "ip2proxy-nodejs": "^4.5.0",
-    "lru-cache": "^11.6.0",
+    "lru-cache": "^11.6.2",
     "maxmind": "^5.1.1"
   },
   "devDependencies": {
